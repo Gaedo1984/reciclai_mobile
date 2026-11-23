@@ -218,6 +218,7 @@ class _HojaCamionReciclajeState extends State<HojaCamionReciclaje>
                   : 'En este sector pasa los',
               dia: dia[0].toUpperCase() + dia.substring(1),
               horario: viewModel.horarioDelDia ?? servicio.horario,
+              operador: viewModel.operadorDelDia,
             ),
           const SizedBox(height: espacioSm),
           // Una sola fila que reparte el ancho: con un Wrap, los seis dias de La
@@ -391,7 +392,7 @@ class _HojaCamionReciclajeState extends State<HojaCamionReciclaje>
             spacing: espacioSm,
             runSpacing: espacioXs,
             children: [
-              for (final material in servicio.materiales)
+              for (final material in viewModel.materialesDelDia ?? servicio.materiales)
                 Chip(label: Text(material)),
             ],
           ),
@@ -518,11 +519,15 @@ class _TarjetaDelDia extends StatelessWidget {
     required this.etiqueta,
     required this.dia,
     required this.horario,
+    this.operador,
   });
 
   final String etiqueta;
   final String dia;
   final String horario;
+
+  /// Empresa de la zona cuando no es la del servicio; null para no nombrarla.
+  final String? operador;
 
   @override
   Widget build(BuildContext context) {
@@ -558,6 +563,15 @@ class _TarjetaDelDia extends StatelessWidget {
                   horario,
                   style: textos.bodySmall?.copyWith(color: colores.onPrimaryContainer),
                 ),
+                if (operador case final operador?)
+                  Text(
+                    'Lo retira $operador',
+                    key: const Key('operador-del-dia'),
+                    style: textos.bodySmall?.copyWith(
+                      color: colores.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
               ],
             ),
           ),

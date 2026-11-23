@@ -398,6 +398,45 @@ void main() {
     expect(find.text('Saca tu reciclaje desde las 8:00'), findsNothing);
   });
 
+  testWidgets('en la zona de otra empresa nombra la empresa y muestra sus materiales', (tester) async {
+    final base = _servicioSanJoaquin();
+    final servicio = ServicioRetiro(
+      comunaId: base.comunaId,
+      comunaNombre: base.comunaNombre,
+      horario: base.horario,
+      materiales: const ['Papel y cartón', 'Plásticos'],
+      fuenteNombre: base.fuenteNombre,
+      actualizado: base.actualizado,
+      zonaActualId: base.zonaActualId,
+      zonas: [
+        ...base.zonas,
+        ZonaRetiro(
+          id: '13126-lunes-giro',
+          nombre: 'Ruta Lunes · Sector sur',
+          dias: const ['sábado'],
+          calles: _calles(['Mapocho']),
+          poligonos: const [],
+          operador: 'Giro',
+          materiales: const ['Papel y cartón', 'Vidrio'],
+        ),
+      ],
+    );
+    final viewModel = await _viewModelAbierto(ApiClientFalso(servicioRetiro: servicio));
+    await _montar(tester, viewModel);
+    await tester.pumpAndSettle();
+
+    // Zona del servicio: sin empresa nombrada y con los materiales del servicio.
+    expect(find.byKey(const Key('operador-del-dia')), findsNothing);
+    expect(find.widgetWithText(Chip, 'Plásticos'), findsOneWidget);
+    expect(find.widgetWithText(Chip, 'Vidrio'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('chip-dia-sábado')));
+    await tester.pumpAndSettle();
+    expect(find.text('Lo retira Giro'), findsOneWidget);
+    expect(find.widgetWithText(Chip, 'Vidrio'), findsOneWidget);
+    expect(find.widgetWithText(Chip, 'Plásticos'), findsNothing);
+  });
+
   testWidgets('abre en hoy y marca aparte Tu día y Hoy', (tester) async {
     final viewModel = await _viewModelAbierto(
       ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),

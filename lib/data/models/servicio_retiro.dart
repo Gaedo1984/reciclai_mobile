@@ -72,6 +72,8 @@ class ZonaRetiro {
     required this.calles,
     required this.poligonos,
     this.horario,
+    this.operador,
+    this.materiales,
   });
 
   final String id;
@@ -85,6 +87,13 @@ class ZonaRetiro {
   /// Horario propio de la zona; null si vale el del servicio.
   final String? horario;
 
+  /// Empresa propia de la zona, cuando esa parte de la comuna la atiende otra
+  /// empresa (p. ej. Giro en el sur de Quinta Normal); null si es la del servicio.
+  final String? operador;
+
+  /// Materiales propios de la zona; null si valen los del servicio.
+  final List<String>? materiales;
+
   factory ZonaRetiro.fromJson(Map<String, dynamic> json) {
     return ZonaRetiro(
       id: json['id'] as String,
@@ -95,6 +104,8 @@ class ZonaRetiro {
           .toList(),
       poligonos: _poligonosDeGeometria(json['geometria'] as Map<String, dynamic>),
       horario: json['horario'] as String?,
+      operador: json['operador'] as String?,
+      materiales: (json['materiales'] as List<dynamic>?)?.map((e) => e as String).toList(),
     );
   }
 

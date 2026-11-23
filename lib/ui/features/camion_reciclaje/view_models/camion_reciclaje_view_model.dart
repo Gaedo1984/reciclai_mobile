@@ -224,6 +224,13 @@ class CamionReciclajeViewModel extends ChangeNotifier {
   /// Horario de la zona del dia si trae uno propio; si no, el del servicio.
   String? get horarioDelDia => zonaDelDia?.horario ?? _servicio?.horario;
 
+  /// Empresa de la zona del dia solo si es distinta de la del servicio (la
+  /// zona trae una propia); null si no hay que nombrarla.
+  String? get operadorDelDia => zonaDelDia?.operador;
+
+  /// Materiales de la zona del dia si trae unos propios; si no, los del servicio.
+  List<String>? get materialesDelDia => zonaDelDia?.materiales ?? _servicio?.materiales;
+
   /// Zona donde esta el usuario, o null si no se supo.
   /// true si la comuna tiene camion pero la ubicacion del usuario no cae en
   /// ningun sector (cobertura parcial, p. ej. el centro de Puente Alto). Solo

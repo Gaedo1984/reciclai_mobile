@@ -349,6 +349,40 @@ void main() {
     expect(vm.horarioDelDia, horarioSabado);
   });
 
+  test('operador y materiales del dia salen de la zona si los trae, si no del servicio', () async {
+    final vm = crear(
+      ApiClientFalso(
+        servicioRetiro: _servicio(
+          zonas: [
+            _zona('a', ['martes']),
+            const ZonaRetiro(
+              id: 'giro',
+              nombre: 'Zona Giro',
+              dias: ['lunes'],
+              calles: [],
+              poligonos: [],
+              operador: 'Giro',
+              materiales: ['Papel y cartón', 'Vidrio'],
+            ),
+          ],
+        ),
+      ),
+      DateTime(2026, 11, 17), // martes
+    );
+    expect(vm.operadorDelDia, isNull);
+    expect(vm.materialesDelDia, isNull);
+
+    await vm.abrir(comunaId: '13129');
+    expect(vm.diaSeleccionado, 'martes');
+    // Zona sin empresa propia: no se nombra la empresa y rigen los materiales del servicio.
+    expect(vm.operadorDelDia, isNull);
+    expect(vm.materialesDelDia, ['Plástico']);
+
+    vm.seleccionarDia('lunes');
+    expect(vm.operadorDelDia, 'Giro');
+    expect(vm.materialesDelDia, ['Papel y cartón', 'Vidrio']);
+  });
+
   group('disponibilidad', () {
     test('empieza desconocida', () {
       final vm = crear(ApiClientFalso(), DateTime(2026, 11, 19));

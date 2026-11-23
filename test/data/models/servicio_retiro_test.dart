@@ -124,6 +124,23 @@ void main() {
     ]);
   });
 
+  test('ServicioRetiro.fromJson parsea el operador y los materiales propios de la zona', () {
+    final json = jsonDePrueba();
+    final zonas = json['zonas'] as List<dynamic>;
+    final zona1 = Map<String, dynamic>.from(zonas[0] as Map)
+      ..['operador'] = 'Giro'
+      ..['materiales'] = ['Papel y cartón', 'Vidrio'];
+    json['zonas'] = [zona1, zonas[1]];
+
+    final servicio = ServicioRetiro.fromJson(json);
+
+    expect(servicio.zonas[0].operador, 'Giro');
+    expect(servicio.zonas[0].materiales, ['Papel y cartón', 'Vidrio']);
+    // Sin campos propios (o con versiones anteriores del API) rigen los del servicio.
+    expect(servicio.zonas[1].operador, isNull);
+    expect(servicio.zonas[1].materiales, isNull);
+  });
+
   test('ServicioRetiro.fromJson tolera tramo y horario ausentes o nulos', () {
     final json = jsonDePrueba();
     final zonas = json['zonas'] as List<dynamic>;
