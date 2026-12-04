@@ -161,7 +161,9 @@ class _MapViewState extends State<MapView> {
             ),
             TourStep(
               titulo: 'Tu ubicación',
-              cuerpo: 'Toca aquí para centrar el mapa en tu ubicación.',
+              cuerpo:
+                  'Toca aquí para centrar el mapa en tu ubicación. El botón se pinta y el '
+                  'mapa te sigue mientras te mueves; si mueves el mapa con el dedo, deja de seguirte.',
               anchorKey: _keyMiUbicacion,
             ),
             if (widget.camionReciclajeViewModel != null)
@@ -319,6 +321,7 @@ class _MapViewState extends State<MapView> {
                 comunaSeleccionadaId: widget.viewModel.comunaSeleccionadaId,
                 camionReciclajeViewModel: widget.camionReciclajeViewModel,
                 camionKey: _keyCamion,
+                encuadre: widget.viewModel.encuadre,
                 ajustarCamaraAPuntos: widget.viewModel.busquedaAmpliadaActiva,
               ),
               SinSeleccion(:final mensaje) => _EstadoSinSeleccion(
@@ -339,6 +342,7 @@ class _MapViewState extends State<MapView> {
                 comunaSeleccionadaId: widget.viewModel.comunaSeleccionadaId,
                 camionReciclajeViewModel: widget.camionReciclajeViewModel,
                 camionKey: _keyCamion,
+                encuadre: widget.viewModel.encuadre,
                 ajustarCamaraAPuntos: false,
               ),
               FueraDeRango() => _MapaConPuntos(
@@ -356,6 +360,7 @@ class _MapViewState extends State<MapView> {
                 comunaSeleccionadaId: widget.viewModel.comunaSeleccionadaId,
                 camionReciclajeViewModel: widget.camionReciclajeViewModel,
                 camionKey: _keyCamion,
+                encuadre: widget.viewModel.encuadre,
                 ajustarCamaraAPuntos: false,
               ),
             };
@@ -530,6 +535,7 @@ class _MapaConPuntos extends StatefulWidget {
     required this.miUbicacionKey,
     required this.comunaSeleccionada,
     required this.onLimpiarComuna,
+    required this.encuadre,
     required this.ajustarCamaraAPuntos,
     required this.comunaSeleccionadaId,
     required this.camionReciclajeViewModel,
@@ -565,6 +571,11 @@ class _MapaConPuntos extends StatefulWidget {
   /// encontrados (tipicamente lejos, es por eso que la busqueda ampliada
   /// aparecio) quedaban fuera de la pantalla y la funcion parecia no hacer
   /// nada.
+  /// Cambia cuando la camara debe volver a encuadrar (ver
+  /// `MapViewModel.encuadre`); fuera de eso, la camara queda donde el usuario
+  /// la dejo.
+  final int encuadre;
+
   final bool ajustarCamaraAPuntos;
 
   /// El camion se busca por esta comuna; si es null, por la ubicacion en vivo.
@@ -585,6 +596,11 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
   final _controller = MapController();
   late final Future<vt.Style> _estiloFuturo;
   late final StreamSubscription<Position> _suscripcionUbicacion;
+
+  /// Modo seguimiento: con el boton de mi ubicacion la camara acompaña cada
+  /// nueva posicion (util manejando). Se apaga al mover el mapa con el dedo,
+  /// al abrir el camion, al elegir una comuna o con la busqueda ampliada.
+  bool _siguiendo = false;
   late LatLng? _miUbicacionEnVivo;
 
   /// Anillo del boton del camion mientras el usuario no lo haya tocado nunca.
@@ -641,6 +657,7 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
       if (!mounted) return;
       final ubicacion = LatLng(posicion.latitude, posicion.longitude);
       setState(() => _miUbicacionEnVivo = ubicacion);
+      if (_siguiendo) _controller.move(ubicacion, _controller.camera.zoom);
       _alMoverseParaElCamion(ubicacion);
     });
   }
@@ -659,15 +676,16 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
     } else if (oldWidget.comunaSeleccionadaId != widget.comunaSeleccionadaId) {
       _consultarDisponibilidadCamion();
     }
-    if (oldWidget.puntos == widget.puntos &&
-        oldWidget.centroComuna == widget.centroComuna &&
-        oldWidget.miUbicacion == widget.miUbicacion) {
-      return;
-    }
+    // Solo se encuadra cuando el view model lo pide; comparar `puntos`
+    // movia la camara con cada recarga por movimiento y, con un filtro
+    // activo, con cualquier reconstruccion (la lista filtrada es nueva).
+    if (widget.comunaSeleccionadaId != null) _siguiendo = false;
+    if (oldWidget.encuadre == widget.encuadre) return;
     final miUbicacion = widget.miUbicacion;
     if (widget.ajustarCamaraAPuntos &&
         widget.puntos.isNotEmpty &&
         miUbicacion != null) {
+      _siguiendo = false;
       // Encuadra el usuario y todos los puntos encontrados -- a diferencia
       // de centrar a zoom fijo en el usuario, esto no deja afuera puntos
       // que esten lejos (el motivo mismo por el que la busqueda ampliada
@@ -681,6 +699,8 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
       );
       return;
     }
+    // Siguiendo, la camara ya esta sobre el usuario: no se reencuadra.
+    if (_siguiendo && _miUbicacionEnVivo != null) return;
     final (centro, zoom) = _centroYZoom(
       widget.puntos,
       widget.centroComuna,
@@ -693,6 +713,7 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
     final posicion = _miUbicacionEnVivo;
     if (posicion != null) {
       _controller.move(posicion, _zoomConPuntos);
+      setState(() => _siguiendo = true);
     }
     if (widget.comunaSeleccionada) {
       widget.onLimpiarComuna();
@@ -774,6 +795,10 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
     _globoSinCamionVisible = false;
   }
 
+  void _alCambiarCamara(MapCamera _, bool porGesto) {
+    if (porGesto && _siguiendo) setState(() => _siguiendo = false);
+  }
+
   void _alTocarMapa(TapPosition _, LatLng _) {
     if (_globoSinCamionVisible) setState(_cerrarGloboSinCamion);
   }
@@ -833,7 +858,11 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
     // Mientras la hoja esta abierta se ocultan los puntos de reciclaje: en
     // comunas con muchos puntos tapaban la zona del camion (caso real de La
     // Florida, pedido del usuario 2026-11-16). Vuelven apenas se cierra.
-    setState(() => _hojaCamionAbierta = true);
+    setState(() {
+      _hojaCamionAbierta = true;
+      // La camara pasa a encuadrar la zona del camion.
+      _siguiendo = false;
+    });
     viewModel.addListener(_alCambiarZonaDelDia);
     unawaited(viewModel.abrir(comunaId: comunaId, ubicacion: ubicacion));
     await mostrarHojaCamionReciclaje(context, viewModel);
@@ -954,6 +983,10 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
                 key: const Key('boton-mi-ubicacion'),
                 heroTag: 'boton-mi-ubicacion',
                 onPressed: _centrarEnMiUbicacion,
+                tooltip: _siguiendo ? 'Siguiendo tu ubicación' : 'Centrar en mi ubicación',
+                // Relleno con el color principal mientras sigue al usuario.
+                backgroundColor: _siguiendo ? Theme.of(context).colorScheme.primary : null,
+                foregroundColor: _siguiendo ? Theme.of(context).colorScheme.onPrimary : null,
                 child: const Icon(Icons.my_location),
               ),
             ),
@@ -987,6 +1020,7 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
             minZoom: _zoomMinimo,
             maxZoom: _zoomMaximo,
             onTap: _alTocarMapa,
+            onPositionChanged: _alCambiarCamara,
           ),
           children: [
             if (estilo != null)
