@@ -2742,4 +2742,92 @@ void main() {
       },
     );
   });
+
+  group('modo seguimiento', () {
+    Future<(MapViewModel, StreamController<Position>, MapController)> abrirMapa(
+      WidgetTester tester,
+    ) async {
+      final controlador = StreamController<Position>.broadcast();
+      addTearDown(controlador.close);
+      final viewModel = MapViewModel(
+        apiClient: ApiClientFalso(resultadoCercanos: Covered([_punto()])),
+        locationService: LocationServiceFalsa(
+          permiso: LocationPermissionStatus.concedido,
+          posicion: posicionDePrueba(),
+          streamDePosicion: controlador.stream,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: TickerMode(enabled: false, child: MapView(viewModel: viewModel))),
+      );
+      await tester.pumpAndSettle();
+      final controller = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+      return (viewModel, controlador, controller);
+    }
+
+    Future<void> moverseA(
+      WidgetTester tester,
+      StreamController<Position> controlador,
+      LatLng destino,
+    ) async {
+      controlador.add(posicionDePrueba(latitude: destino.latitude, longitude: destino.longitude));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('sin tocar mi ubicacion, moverse no mueve la camara', (tester) async {
+      final (_, controlador, controller) = await abrirMapa(tester);
+      final antes = controller.camera.center;
+
+      await moverseA(tester, controlador, const LatLng(-33.53, -70.61));
+
+      expect(controller.camera.center, antes);
+    });
+
+    testWidgets('tras tocar mi ubicacion, la camara sigue cada nueva posicion', (tester) async {
+      final (_, controlador, controller) = await abrirMapa(tester);
+      await moverseA(tester, controlador, const LatLng(-33.53, -70.61));
+      await tester.tap(find.byKey(const Key('boton-mi-ubicacion')));
+      await tester.pump();
+
+      await moverseA(tester, controlador, const LatLng(-33.54, -70.62));
+      expect(controller.camera.center, const LatLng(-33.54, -70.62));
+
+      await moverseA(tester, controlador, const LatLng(-33.55, -70.63));
+      expect(controller.camera.center, const LatLng(-33.55, -70.63));
+      expect(
+        find.byTooltip('Siguiendo tu ubicación'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('mover el mapa con el dedo deja de seguir', (tester) async {
+      final (_, controlador, controller) = await abrirMapa(tester);
+      await moverseA(tester, controlador, const LatLng(-33.53, -70.61));
+      await tester.tap(find.byKey(const Key('boton-mi-ubicacion')));
+      await tester.pump();
+
+      await tester.drag(find.byType(FlutterMap), const Offset(-150, 0));
+      await tester.pumpAndSettle();
+      final trasArrastrar = controller.camera.center;
+
+      await moverseA(tester, controlador, const LatLng(-33.56, -70.64));
+      expect(controller.camera.center, trasArrastrar);
+      expect(find.byTooltip('Centrar en mi ubicación'), findsOneWidget);
+    });
+
+    testWidgets('elegir una comuna deja de seguir', (tester) async {
+      final (viewModel, controlador, controller) = await abrirMapa(tester);
+      await moverseA(tester, controlador, const LatLng(-33.53, -70.61));
+      await tester.tap(find.byKey(const Key('boton-mi-ubicacion')));
+      await tester.pump();
+
+      await viewModel.seleccionarComuna(_sanJoaquin.id);
+      await tester.pumpAndSettle();
+      final trasElegir = controller.camera.center;
+
+      await moverseA(tester, controlador, const LatLng(-33.56, -70.64));
+      expect(controller.camera.center, trasElegir);
+    });
+  });
 }
