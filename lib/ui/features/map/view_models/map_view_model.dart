@@ -119,6 +119,8 @@ class MapViewModel extends ChangeNotifier {
   /// toque individual mientras el usuario todavía está eligiendo).
   void aplicarFiltroMateriales(Set<String> materiales) {
     _materialesSeleccionados = {...materiales};
+    // Filtrar cambia los puntos visibles: se encuadran los que quedan.
+    _encuadre++;
     final estabaActiva = _busquedaAmpliadaActiva;
     _busquedaAmpliadaActiva = false;
     _avisoBusquedaAmpliadaDescartado = false;
@@ -539,7 +541,7 @@ class MapViewModel extends ChangeNotifier {
     final miOperacion = ++_operacionDeCuerpo;
     try {
       final nuevoCuerpo = await _obtenerCuerpoParaPosicion(posicion.latitude, posicion.longitude);
-      _aplicarCuerpo(miOperacion, nuevoCuerpo);
+      _aplicarCuerpo(miOperacion, nuevoCuerpo, encuadrar: false);
     } on ReciclaiApiException {
       // Fallo silencioso -- ver comentario arriba.
     }
@@ -554,11 +556,21 @@ class MapViewModel extends ChangeNotifier {
 
   /// Aplica el resultado de una operación de cuerpo solo si sigue siendo la más
   /// reciente — descarta resultados tardíos de operaciones ya reemplazadas.
-  void _aplicarCuerpo(int miOperacion, CuerpoMapaState nuevoCuerpo) {
+  void _aplicarCuerpo(int miOperacion, CuerpoMapaState nuevoCuerpo, {bool encuadrar = true}) {
     if (miOperacion != _operacionDeCuerpo) return;
     _cuerpo = nuevoCuerpo;
+    if (encuadrar) _encuadre++;
     notifyListeners();
   }
+
+  /// Sube cada vez que el mapa debe volver a encuadrar la camara: un cuerpo
+  /// nuevo pedido por el usuario (abrir la app, elegir comuna o radio, volver
+  /// a su ubicacion, filtrar). La recarga en segundo plano por movimiento no
+  /// lo cambia: antes la camara saltaba a la ubicacion del usuario cada ~30 s
+  /// mientras caminaba, aunque estuviera mirando otra parte del mapa o la
+  /// ruta del camion (reportado en dispositivo, 2026-12-03).
+  int get encuadre => _encuadre;
+  int _encuadre = 0;
 
   // Mismos reintentos que `_cargarPorGeolocalizacion` -- antes, un solo
   // intento fallido mientras Render todavia estaba despertando dejaba el

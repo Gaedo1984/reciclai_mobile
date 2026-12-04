@@ -319,6 +319,7 @@ class _MapViewState extends State<MapView> {
                 comunaSeleccionadaId: widget.viewModel.comunaSeleccionadaId,
                 camionReciclajeViewModel: widget.camionReciclajeViewModel,
                 camionKey: _keyCamion,
+                encuadre: widget.viewModel.encuadre,
                 ajustarCamaraAPuntos: widget.viewModel.busquedaAmpliadaActiva,
               ),
               SinSeleccion(:final mensaje) => _EstadoSinSeleccion(
@@ -339,6 +340,7 @@ class _MapViewState extends State<MapView> {
                 comunaSeleccionadaId: widget.viewModel.comunaSeleccionadaId,
                 camionReciclajeViewModel: widget.camionReciclajeViewModel,
                 camionKey: _keyCamion,
+                encuadre: widget.viewModel.encuadre,
                 ajustarCamaraAPuntos: false,
               ),
               FueraDeRango() => _MapaConPuntos(
@@ -356,6 +358,7 @@ class _MapViewState extends State<MapView> {
                 comunaSeleccionadaId: widget.viewModel.comunaSeleccionadaId,
                 camionReciclajeViewModel: widget.camionReciclajeViewModel,
                 camionKey: _keyCamion,
+                encuadre: widget.viewModel.encuadre,
                 ajustarCamaraAPuntos: false,
               ),
             };
@@ -530,6 +533,7 @@ class _MapaConPuntos extends StatefulWidget {
     required this.miUbicacionKey,
     required this.comunaSeleccionada,
     required this.onLimpiarComuna,
+    required this.encuadre,
     required this.ajustarCamaraAPuntos,
     required this.comunaSeleccionadaId,
     required this.camionReciclajeViewModel,
@@ -565,6 +569,11 @@ class _MapaConPuntos extends StatefulWidget {
   /// encontrados (tipicamente lejos, es por eso que la busqueda ampliada
   /// aparecio) quedaban fuera de la pantalla y la funcion parecia no hacer
   /// nada.
+  /// Cambia cuando la camara debe volver a encuadrar (ver
+  /// `MapViewModel.encuadre`); fuera de eso, la camara queda donde el usuario
+  /// la dejo.
+  final int encuadre;
+
   final bool ajustarCamaraAPuntos;
 
   /// El camion se busca por esta comuna; si es null, por la ubicacion en vivo.
@@ -659,11 +668,10 @@ class _MapaConPuntosState extends State<_MapaConPuntos>
     } else if (oldWidget.comunaSeleccionadaId != widget.comunaSeleccionadaId) {
       _consultarDisponibilidadCamion();
     }
-    if (oldWidget.puntos == widget.puntos &&
-        oldWidget.centroComuna == widget.centroComuna &&
-        oldWidget.miUbicacion == widget.miUbicacion) {
-      return;
-    }
+    // Solo se encuadra cuando el view model lo pide; comparar `puntos`
+    // movia la camara con cada recarga por movimiento y, con un filtro
+    // activo, con cualquier reconstruccion (la lista filtrada es nueva).
+    if (oldWidget.encuadre == widget.encuadre) return;
     final miUbicacion = widget.miUbicacion;
     if (widget.ajustarCamaraAPuntos &&
         widget.puntos.isNotEmpty &&
