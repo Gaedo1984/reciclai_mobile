@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -55,6 +56,45 @@ const _sanJoaquin = Comuna(
   centro: LatLng(-33.495, -70.63),
 );
 
+/// Registra con que argumentos se abrio el camion.
+class _CamionEspia extends CamionReciclajeViewModel {
+  _CamionEspia(ApiClientFalso apiClient) : super(apiClient: apiClient);
+
+  String? comunaIdAbierta;
+  LatLng? ubicacionAbierta;
+
+  @override
+  Future<void> abrir({String? comunaId, LatLng? ubicacion}) {
+    comunaIdAbierta = comunaId;
+    ubicacionAbierta = ubicacion;
+    return super.abrir(comunaId: comunaId, ubicacion: ubicacion);
+  }
+}
+
+/// Responde el servicio solo para San Joaquín; cualquier otra comuna (o una
+/// ubicacion) da 404.
+class _ApiCamionSoloSanJoaquin extends ApiClientFalso {
+  _ApiCamionSoloSanJoaquin() : super(servicioRetiro: _servicioSanJoaquin());
+
+  @override
+  Future<ServicioRetiro?> obtenerServicioRetiro({String? comunaId, LatLng? ubicacion}) async {
+    final servicio = await super.obtenerServicioRetiro(comunaId: comunaId, ubicacion: ubicacion);
+    return comunaId == _sanJoaquin.id ? servicio : null;
+  }
+}
+
+/// Como `_ApiCamionSoloSanJoaquin`, pero la respuesta de San Joaquín queda
+/// pendiente hasta que el test complete `sanJoaquin`.
+class _ApiCamionSanJoaquinPendiente extends ApiClientFalso {
+  final sanJoaquin = Completer<ServicioRetiro?>();
+
+  @override
+  Future<ServicioRetiro?> obtenerServicioRetiro({String? comunaId, LatLng? ubicacion}) {
+    if (comunaId == _sanJoaquin.id) return sanJoaquin.future;
+    return super.obtenerServicioRetiro(comunaId: comunaId, ubicacion: ubicacion);
+  }
+}
+
 /// Una sola zona, de lunes, con un poligono chico dentro de San Joaquín.
 ServicioRetiro _servicioSanJoaquin() => ServicioRetiro(
   comunaId: '13129',
@@ -81,6 +121,127 @@ ServicioRetiro _servicioSanJoaquin() => ServicioRetiro(
     ),
   ],
 );
+
+/// Como `_servicioSanJoaquin`, con dos calles: la primera con su tramo de
+/// calle y la segunda sin tramo (OSM no la encontro).
+ServicioRetiro _servicioConTramos() {
+  final base = _servicioSanJoaquin();
+  final zona = base.zonas.single;
+  return ServicioRetiro(
+    comunaId: base.comunaId,
+    comunaNombre: base.comunaNombre,
+    horario: base.horario,
+    materiales: base.materiales,
+    fuenteNombre: base.fuenteNombre,
+    actualizado: base.actualizado,
+    zonaActualId: base.zonaActualId,
+    zonas: [
+      ZonaRetiro(
+        id: zona.id,
+        nombre: zona.nombre,
+        dias: zona.dias,
+        poligonos: zona.poligonos,
+        calles: const [
+          CalleZona(
+            nombre: 'Santa Rosa',
+            referencia: 'Límite poniente',
+            tramo: [LatLng(-33.49, -70.64), LatLng(-33.50, -70.64)],
+          ),
+          CalleZona(nombre: 'Lo Ovalle', referencia: 'Límite sur'),
+        ],
+      ),
+    ],
+  );
+}
+
+/// Rectangulo de la zona de San Joaquín: perimetro 0.06 grados, que empieza
+/// en la esquina noroeste y avanza hacia el este.
+const _anilloSanJoaquin = [
+  LatLng(-33.49, -70.64),
+  LatLng(-33.49, -70.62),
+  LatLng(-33.50, -70.62),
+  LatLng(-33.50, -70.64),
+];
+
+/// Zona de San Joaquín con dos calles en fracciones conocidas del perimetro:
+/// la 1 casi al inicio (~3 %) y la 2 a tres cuartos (75 %).
+ServicioRetiro _servicioConCallesEnElBorde() {
+  final base = _servicioSanJoaquin();
+  return ServicioRetiro(
+    comunaId: base.comunaId,
+    comunaNombre: base.comunaNombre,
+    horario: base.horario,
+    materiales: base.materiales,
+    fuenteNombre: base.fuenteNombre,
+    actualizado: base.actualizado,
+    zonaActualId: base.zonaActualId,
+    zonas: const [
+      ZonaRetiro(
+        id: '13129-t1',
+        nombre: 'Territorio 1',
+        dias: ['lunes'],
+        poligonos: [_anilloSanJoaquin],
+        calles: [
+          CalleZona(
+            nombre: 'Departamental',
+            referencia: 'Límite norte',
+            tramo: [LatLng(-33.49, -70.639), LatLng(-33.49, -70.637)],
+          ),
+          CalleZona(
+            nombre: 'Lo Ovalle',
+            referencia: 'Límite sur',
+            tramo: [LatLng(-33.50, -70.634), LatLng(-33.50, -70.636)],
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+/// Dos zonas: la del usuario el lunes y otra, mas al sur, el martes.
+ServicioRetiro _servicioConDosDias() {
+  final base = _servicioSanJoaquin();
+  return ServicioRetiro(
+    comunaId: base.comunaId,
+    comunaNombre: base.comunaNombre,
+    horario: base.horario,
+    materiales: base.materiales,
+    fuenteNombre: base.fuenteNombre,
+    actualizado: base.actualizado,
+    zonaActualId: base.zonaActualId,
+    zonas: [
+      base.zonas.single,
+      const ZonaRetiro(
+        id: '13129-t2',
+        nombre: 'Territorio 2',
+        dias: ['martes'],
+        calles: [CalleZona(nombre: 'Carlos Valdovinos', referencia: 'Límite sur')],
+        poligonos: [
+          [
+            LatLng(-33.51, -70.64),
+            LatLng(-33.51, -70.62),
+            LatLng(-33.52, -70.62),
+            LatLng(-33.52, -70.64),
+          ],
+        ],
+      ),
+    ],
+  );
+}
+
+/// Anillo cerrado: repite el primer punto al final.
+List<LatLng> _cerrado(List<LatLng> anillo) => [...anillo, anillo.first];
+
+/// Largo de una linea en grados lat/lng, como lo mide el mapa.
+double _largo(List<LatLng> puntos) {
+  var total = 0.0;
+  for (var i = 1; i < puntos.length; i++) {
+    final dLat = puntos[i].latitude - puntos[i - 1].latitude;
+    final dLng = puntos[i].longitude - puntos[i - 1].longitude;
+    total += math.sqrt(dLat * dLat + dLng * dLng);
+  }
+  return total;
+}
 
 Finder _finderDeMarcador() => find.image(const AssetImage('assets/branding/icono_marcador.png'));
 
@@ -762,6 +923,26 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('sin camionReciclajeViewModel el tour no tiene el paso del camion', (tester) async {
+    final viewModel = MapViewModel(
+      apiClient: ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      locationService: LocationServiceFalsa(permiso: LocationPermissionStatus.denegado),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: TickerMode(enabled: false, child: MapView(viewModel: viewModel))),
+    );
+    await tester.pumpAndSettle();
+    await _elegirComunaEnElSelector(tester, 'La Florida');
+
+    await tester.tap(find.byKey(const Key('tour-trigger-button')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tour-siguiente')));
+    await tester.pump();
+
+    expect(find.text('Camión de reciclaje'), findsNothing);
+    expect(find.text('Elige tu comuna'), findsOneWidget);
   });
 
   testWidgets(
@@ -1696,29 +1877,62 @@ void main() {
   group('boton del camion de reciclaje', () {
     const etiqueta = '¿Cuándo pasa el camión?';
 
+    // Con los tickers prendidos el boton del tour late sin fin y
+    // pumpAndSettle nunca termina: se avanza un tiempo fijo que alcanza para
+    // el trazo completo (1800 ms) y la aparicion de los numeros.
+    Future<void> asentar(WidgetTester tester, {bool animar = true}) async {
+      if (!animar) {
+        await tester.pumpAndSettle();
+        return;
+      }
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+    }
+
+    Future<void> elegirComuna(WidgetTester tester, String nombreComuna) async {
+      await tester.tap(find.byType(ComunaSelector));
+      await asentar(tester);
+      await tester.tap(find.text(nombreComuna).last);
+      await asentar(tester);
+    }
+
     Future<void> montarConCamion(
       WidgetTester tester,
       MapViewModel viewModel,
       ApiClientFalso apiClientCamion, {
       bool iniciarAlMontar = true,
+      bool animar = false,
+      bool sinAnimaciones = false,
+      CamionReciclajeViewModel? camionViewModel,
     }) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: TickerMode(
-            enabled: false,
-            child: MapView(
-              viewModel: viewModel,
-              camionReciclajeViewModel: CamionReciclajeViewModel(apiClient: apiClientCamion),
-              iniciarAlMontar: iniciarAlMontar,
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: sinAnimaciones),
+              child: TickerMode(
+                // Apagado por defecto; las pruebas del trazo del contorno lo
+                // prenden para que la animacion avance.
+                enabled: animar,
+                child: MapView(
+                  viewModel: viewModel,
+                  camionReciclajeViewModel:
+                      camionViewModel ?? CamionReciclajeViewModel(apiClient: apiClientCamion),
+                  iniciarAlMontar: iniciarAlMontar,
+                ),
+              ),
             ),
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await asentar(tester, animar: animar);
     }
 
-    MapViewModel conUbicacionEnVivo(StreamController<Position> controlador) => MapViewModel(
-      apiClient: ApiClientFalso(resultadoCercanos: Covered([_punto()])),
+    MapViewModel conUbicacionEnVivo(
+      StreamController<Position> controlador, {
+      List<Comuna> comunas = const [],
+    }) => MapViewModel(
+      apiClient: ApiClientFalso(comunas: comunas, resultadoCercanos: Covered([_punto()])),
       locationService: LocationServiceFalsa(
         permiso: LocationPermissionStatus.concedido,
         posicion: posicionDePrueba(),
@@ -1816,6 +2030,27 @@ void main() {
       expect(apiClientCamion.ultimaUbicacionServicioRetiro, isNull);
     });
 
+    testWidgets('con comuna y ubicacion en vivo, consulta por comuna y abre con la ubicacion', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final controlador = StreamController<Position>.broadcast();
+      addTearDown(controlador.close);
+      final viewModel = conUbicacionEnVivo(controlador, comunas: [_sanJoaquin]);
+      await viewModel.iniciar();
+      controlador.add(posicionDePrueba(latitude: -33.49, longitude: -70.63));
+      final apiClientCamion = ApiClientFalso(servicioRetiro: _servicioSanJoaquin());
+      final camionViewModel = _CamionEspia(apiClientCamion);
+
+      await montarConCamion(tester, viewModel, apiClientCamion, camionViewModel: camionViewModel);
+      await _elegirComunaEnElSelector(tester, _sanJoaquin.nombre);
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('hoja-camion')), findsOneWidget);
+      expect(apiClientCamion.ultimaComunaIdServicioRetiro, '13129');
+      expect(camionViewModel.comunaIdAbierta, '13129');
+      expect(camionViewModel.ubicacionAbierta, const LatLng(-33.49, -70.63));
+    });
+
     testWidgets('sin comuna, tocar abre la hoja con la ubicacion en vivo', (tester) async {
       SharedPreferences.setMockInitialValues({'camion_visto': true});
       final controlador = StreamController<Position>.broadcast();
@@ -1860,7 +2095,419 @@ void main() {
       expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, 0);
     });
 
-    testWidgets('con la hoja abierta se dibuja la zona del dia', (tester) async {
+    const textoGlobo =
+        'El camión de reciclaje aún no llega a esta comuna. ¡Estamos sumando comunas!';
+    const globo = Key('globo-sin-camion');
+    const verdeBotonCamion = Color(0xFF2F6B4F);
+
+    // El anillo pulsante: un circulo con solo borde alrededor del boton.
+    final anilloDelCamion = find.byWidgetPredicate(
+      (w) =>
+          w is DecoratedBox &&
+          w.decoration is BoxDecoration &&
+          (w.decoration as BoxDecoration).shape == BoxShape.circle &&
+          (w.decoration as BoxDecoration).border != null,
+    );
+
+    Color? fondoDelBotonCamion(WidgetTester tester) => tester
+        .widget<FloatingActionButton>(find.byKey(const Key('boton-camion')))
+        .backgroundColor;
+
+    testWidgets('sin servicio el boton del camion queda gris y no pulsa', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(tester, viewModel, ApiClientFalso());
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+
+      expect(fondoDelBotonCamion(tester), Colors.grey.shade300);
+      expect(find.text(etiqueta), findsNothing);
+      expect(anilloDelCamion, findsNothing);
+      expect(
+        find.byTooltip('El camión de reciclaje aún no llega a esta comuna'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('el tour muestra Camion de reciclaje despues de Tu ubicacion', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(tester, viewModel, ApiClientFalso());
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+
+      await tester.tap(find.byKey(const Key('tour-trigger-button')));
+      await tester.pump();
+      // Sin permiso, "Tu ubicacion" no se monta: tras "El mapa" sigue el camion.
+      await tester.tap(find.byKey(const Key('tour-siguiente')));
+      await tester.pump();
+
+      expect(find.text('Camión de reciclaje'), findsOneWidget);
+      expect(
+        find.text(
+          'Toca aquí para ver qué día pasa el camión por tu sector y por dónde recorre. '
+          'Si está gris, el camión aún no llega a tu comuna.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('con error de red el boton queda normal', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(
+        tester,
+        viewModel,
+        ApiClientFalso(excepcionServicioRetiro: const ReciclaiApiException('sin red')),
+      );
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+
+      expect(fondoDelBotonCamion(tester), verdeBotonCamion);
+      expect(find.text(etiqueta), findsOneWidget);
+      expect(anilloDelCamion, findsOneWidget);
+    });
+
+    testWidgets('tocar el boton gris muestra el globo con el texto y no abre la hoja', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      );
+      final apiClientCamion = ApiClientFalso();
+
+      await montarConCamion(tester, viewModel, apiClientCamion);
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+      final llamadasAntes = apiClientCamion.vecesLlamadoObtenerServicioRetiro;
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump();
+
+      expect(find.byKey(globo), findsOneWidget);
+      expect(find.text(textoGlobo), findsOneWidget);
+      expect(find.byKey(const Key('hoja-camion')), findsNothing);
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, llamadasAntes);
+      // A la izquierda del boton y centrado en su alto.
+      final rectGlobo = tester.getRect(find.byKey(globo));
+      final rectBoton = tester.getRect(find.byKey(const Key('boton-camion')));
+      // El boton visible mide 40 dentro de su area tactil de 48.
+      expect(rectGlobo.right, lessThanOrEqualTo(rectBoton.left + 4));
+      expect(rectGlobo.center.dy, moreOrLessEquals(rectBoton.center.dy, epsilon: 1));
+      expect(rectGlobo.width, lessThanOrEqualTo(240 + 10));
+    });
+
+    testWidgets('el globo se cierra solo a los 4 segundos', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(tester, viewModel, ApiClientFalso());
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump();
+      expect(find.byKey(globo), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 4));
+
+      expect(find.byKey(globo), findsNothing);
+    });
+
+    testWidgets('tocar otra vez el boton gris reinicia los 4 segundos', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(tester, viewModel, ApiClientFalso());
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(find.byKey(globo), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(globo), findsNothing);
+    });
+
+    testWidgets('tocar el globo o el mapa lo cierra', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(tester, viewModel, ApiClientFalso());
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump();
+      await tester.tap(find.byKey(globo));
+      await tester.pump();
+      expect(find.byKey(globo), findsNothing);
+
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump();
+      expect(find.byKey(globo), findsOneWidget);
+      // Esquina inferior izquierda del mapa: lejos del globo y del marcador.
+      final mapa = tester.getRect(find.byType(FlutterMap));
+      await tester.tapAt(mapa.bottomLeft + const Offset(40, -150));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(globo), findsNothing);
+    });
+
+    testWidgets('elegir una comuna vuelve a consultar con comunaId', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final controlador = StreamController<Position>.broadcast();
+      addTearDown(controlador.close);
+      final viewModel = conUbicacionEnVivo(controlador, comunas: [_sanJoaquin]);
+      await viewModel.iniciar();
+      controlador.add(posicionDePrueba(latitude: -33.49, longitude: -70.63));
+      final apiClientCamion = ApiClientFalso();
+
+      await montarConCamion(tester, viewModel, apiClientCamion, iniciarAlMontar: false);
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, 1);
+      expect(apiClientCamion.ultimaUbicacionServicioRetiro, const LatLng(-33.49, -70.63));
+
+      await _elegirComunaEnElSelector(tester, _sanJoaquin.nombre);
+
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, 2);
+      expect(apiClientCamion.ultimaComunaIdServicioRetiro, '13129');
+    });
+
+    testWidgets('moverse menos de 1 km sin comuna no vuelve a consultar; mas de 1 km si', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final controlador = StreamController<Position>.broadcast();
+      addTearDown(controlador.close);
+      final viewModel = conUbicacionEnVivo(controlador);
+      await viewModel.iniciar();
+      controlador.add(posicionDePrueba(latitude: -33.49, longitude: -70.63));
+      final apiClientCamion = ApiClientFalso();
+
+      await montarConCamion(tester, viewModel, apiClientCamion, iniciarAlMontar: false);
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, 1);
+
+      // ~500 m al sur.
+      controlador.add(posicionDePrueba(latitude: -33.4945, longitude: -70.63));
+      await tester.pumpAndSettle();
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, 1);
+
+      // ~1,1 km al sur del punto consultado.
+      controlador.add(posicionDePrueba(latitude: -33.50, longitude: -70.63));
+      await tester.pumpAndSettle();
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, 2);
+      expect(apiClientCamion.ultimaUbicacionServicioRetiro, const LatLng(-33.50, -70.63));
+    });
+
+    testWidgets('sin comuna, la primera posicion en vivo consulta', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final controlador = StreamController<Position>.broadcast();
+      addTearDown(controlador.close);
+      final viewModel = conUbicacionEnVivo(controlador);
+      await viewModel.iniciar();
+      final apiClientCamion = ApiClientFalso();
+
+      await montarConCamion(tester, viewModel, apiClientCamion, iniciarAlMontar: false);
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, 0);
+
+      controlador.add(posicionDePrueba(latitude: -33.49, longitude: -70.63));
+      await tester.pumpAndSettle();
+
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, 1);
+      expect(apiClientCamion.ultimaUbicacionServicioRetiro, const LatLng(-33.49, -70.63));
+    });
+
+    testWidgets('con comuna elegida moverse no vuelve a consultar', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final controlador = StreamController<Position>.broadcast();
+      addTearDown(controlador.close);
+      final viewModel = conUbicacionEnVivo(controlador, comunas: [_sanJoaquin]);
+      await viewModel.iniciar();
+      controlador.add(posicionDePrueba(latitude: -33.49, longitude: -70.63));
+      final apiClientCamion = ApiClientFalso();
+
+      await montarConCamion(tester, viewModel, apiClientCamion, iniciarAlMontar: false);
+      await _elegirComunaEnElSelector(tester, _sanJoaquin.nombre);
+      final llamadas = apiClientCamion.vecesLlamadoObtenerServicioRetiro;
+
+      // ~5 km al sur.
+      controlador.add(posicionDePrueba(latitude: -33.535, longitude: -70.63));
+      await tester.pumpAndSettle();
+
+      expect(apiClientCamion.vecesLlamadoObtenerServicioRetiro, llamadas);
+    });
+
+    testWidgets('si la comuna pasa a tener servicio el globo se cierra y el boton vuelve a ser normal', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida, _sanJoaquin], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(tester, viewModel, _ApiCamionSoloSanJoaquin());
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump();
+      expect(find.byKey(globo), findsOneWidget);
+      expect(fondoDelBotonCamion(tester), Colors.grey.shade300);
+
+      await _elegirComunaEnElSelector(tester, _sanJoaquin.nombre);
+
+      expect(find.byKey(globo), findsNothing);
+      expect(fondoDelBotonCamion(tester), verdeBotonCamion);
+    });
+
+    testWidgets('al cambiar de comuna el boton vuelve a ser normal mientras se consulta', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida, _sanJoaquin], puntosPorComuna: [_punto()]),
+      );
+      final apiClientCamion = _ApiCamionSanJoaquinPendiente();
+
+      await montarConCamion(tester, viewModel, apiClientCamion);
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump();
+      expect(fondoDelBotonCamion(tester), Colors.grey.shade300);
+      expect(find.byKey(globo), findsOneWidget);
+
+      await _elegirComunaEnElSelector(tester, _sanJoaquin.nombre);
+
+      expect(apiClientCamion.sanJoaquin.isCompleted, isFalse);
+      expect(fondoDelBotonCamion(tester), verdeBotonCamion);
+      expect(find.byKey(globo), findsNothing);
+
+      apiClientCamion.sanJoaquin.complete(null);
+      await tester.pumpAndSettle();
+      expect(fondoDelBotonCamion(tester), Colors.grey.shade300);
+    });
+
+    testWidgets('en una comuna sin servicio el primer uso no marca el camion como visto', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(tester, viewModel, ApiClientFalso());
+      await _elegirComunaEnElSelector(tester, _laFlorida.nombre);
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      await tester.pump();
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('camion_visto'), isNull);
+    });
+
+    // El controlador del pulso es de _BotonCamion (privada): se lee por
+    // dynamic porque hasRunningAnimations lo ensucian otras animaciones.
+    bool pulsoDelCamionAnimando(WidgetTester tester) {
+      final boton = tester.widget(
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_BotonCamion'),
+      );
+      return (boton as dynamic).pulso.isAnimating as bool;
+    }
+
+    testWidgets('en una comuna sin servicio el pulso del primer uso no corre; al pasar a una con servicio vuelve', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_laFlorida, _sanJoaquin], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(tester, viewModel, _ApiCamionSoloSanJoaquin(), animar: true);
+      await elegirComuna(tester, _laFlorida.nombre);
+      await tester.pump(const Duration(seconds: 1));
+      expect(fondoDelBotonCamion(tester), Colors.grey.shade300);
+      expect(pulsoDelCamionAnimando(tester), isFalse);
+
+      await elegirComuna(tester, _sanJoaquin.nombre);
+      await tester.pump(const Duration(seconds: 1));
+      expect(fondoDelBotonCamion(tester), verdeBotonCamion);
+      expect(pulsoDelCamionAnimando(tester), isTrue);
+    });
+
+    const capaDelContorno = ValueKey('contorno-del-camion');
+    const capaDeNumeros = ValueKey('numeros-del-camion');
+
+    List<Polyline> lineasDelContorno(WidgetTester tester) =>
+        tester.widget<PolylineLayer>(find.byKey(capaDelContorno)).polylines;
+
+    Future<void> abrirHoja(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('boton-camion')));
+      // Deja que llegue el servicio y arranque el trazo.
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<void> cerrarHoja(WidgetTester tester) async {
+      Navigator.of(tester.element(find.byKey(const Key('hoja-camion')))).pop();
+      await asentar(tester);
+    }
+
+    testWidgets('con la hoja abierta se dibuja el contorno verde de la zona, sin relleno', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_sanJoaquin], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(
+        tester,
+        viewModel,
+        ApiClientFalso(servicioRetiro: _servicioConTramos()),
+        animar: true,
+      );
+      await elegirComuna(tester, _sanJoaquin.nombre);
+      expect(find.byKey(capaDelContorno), findsNothing);
+
+      await abrirHoja(tester);
+      await asentar(tester);
+
+      expect(find.byKey(capaDelContorno), findsOneWidget);
+      expect(find.byKey(const ValueKey('zona-del-camion')), findsNothing);
+      expect(find.byKey(const ValueKey('tramos-del-camion')), findsNothing);
+      expect(find.byType(PolygonLayer), findsNothing);
+      final linea = lineasDelContorno(tester).single;
+      expect(linea.points, _cerrado(_anilloSanJoaquin));
+      expect(linea.color, colorVerdeLogo);
+      expect(linea.strokeWidth, 5);
+      expect(linea.borderColor, Colors.white);
+      expect(linea.borderStrokeWidth, 1.5);
+
+      expect(find.byKey(capaDeNumeros), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('numero-calle-1')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      // La calle 2 no tiene tramo: sigue en la lista, pero sin numero en el mapa.
+      expect(find.byKey(const Key('numero-calle-2')), findsNothing);
+      expect(find.text('Lo Ovalle'), findsOneWidget);
+
+      await cerrarHoja(tester);
+
+      expect(find.byKey(const Key('hoja-camion')), findsNothing);
+      expect(find.byKey(capaDelContorno), findsNothing);
+      expect(find.byKey(capaDeNumeros), findsNothing);
+      expect(find.byKey(const Key('numero-calle-1')), findsNothing);
+    });
+
+    testWidgets('el contorno se traza de a poco desde el primer punto del anillo', (tester) async {
       SharedPreferences.setMockInitialValues({'camion_visto': true});
       final viewModel = sinPermiso(
         ApiClientFalso(comunas: [_sanJoaquin], puntosPorComuna: [_punto()]),
@@ -1870,24 +2517,143 @@ void main() {
         tester,
         viewModel,
         ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
+        animar: true,
       );
-      await _elegirComunaEnElSelector(tester, _sanJoaquin.nombre);
-      expect(find.byType(PolygonLayer), findsNothing);
+      await elegirComuna(tester, _sanJoaquin.nombre);
+      await abrirHoja(tester);
+      await tester.pump(const Duration(milliseconds: 100));
 
-      await tester.tap(find.byKey(const Key('boton-camion')));
-      await tester.pumpAndSettle();
+      final parcial = lineasDelContorno(tester).single.points;
+      expect(parcial.first, _anilloSanJoaquin.first);
+      expect(_largo(parcial), lessThan(_largo(_cerrado(_anilloSanJoaquin))));
 
-      expect(find.byType(PolygonLayer), findsOneWidget);
-      final capa = tester.widget<PolygonLayer>(find.byType(PolygonLayer));
-      expect(capa.polygons.single.points, _servicioSanJoaquin().zonas.single.poligonos.single);
-      expect(capa.polygons.single.borderColor, colorVerdeLogo);
-      expect(capa.polygons.single.borderStrokeWidth, 2.5);
+      await asentar(tester);
 
-      Navigator.of(tester.element(find.byKey(const Key('hoja-camion')))).pop();
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('hoja-camion')), findsNothing);
-      expect(find.byType(PolygonLayer), findsNothing);
+      expect(lineasDelContorno(tester).single.points, _cerrado(_anilloSanJoaquin));
     });
+
+    testWidgets('cada numero aparece cuando la linea llega a su calle', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_sanJoaquin], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(
+        tester,
+        viewModel,
+        ApiClientFalso(servicioRetiro: _servicioConCallesEnElBorde()),
+        animar: true,
+      );
+      await elegirComuna(tester, _sanJoaquin.nombre);
+      await abrirHoja(tester);
+      // Mitad de los 1800 ms: con easeInOut, la mitad del perimetro.
+      await tester.pump(const Duration(milliseconds: 900));
+
+      final mitad = _largo(lineasDelContorno(tester).single.points);
+      expect(mitad, closeTo(_largo(_cerrado(_anilloSanJoaquin)) / 2, 0.006));
+      expect(find.byKey(const Key('numero-calle-1')), findsOneWidget);
+      expect(find.byKey(const Key('numero-calle-2')), findsNothing);
+
+      await asentar(tester);
+
+      expect(find.byKey(const Key('numero-calle-1')), findsOneWidget);
+      expect(find.byKey(const Key('numero-calle-2')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('numero-calle-2')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('sin animaciones el contorno y los numeros aparecen completos de una vez', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_sanJoaquin], puntosPorComuna: [_punto()]),
+      );
+
+      await montarConCamion(
+        tester,
+        viewModel,
+        ApiClientFalso(servicioRetiro: _servicioConCallesEnElBorde()),
+        animar: true,
+        sinAnimaciones: true,
+      );
+      await elegirComuna(tester, _sanJoaquin.nombre);
+      await abrirHoja(tester);
+
+      expect(lineasDelContorno(tester).single.points, _cerrado(_anilloSanJoaquin));
+      expect(find.byKey(const Key('numero-calle-1')), findsOneWidget);
+      expect(find.byKey(const Key('numero-calle-2')), findsOneWidget);
+
+      await asentar(tester);
+      await cerrarHoja(tester);
+
+      expect(find.byKey(capaDelContorno), findsNothing);
+      expect(find.byKey(capaDeNumeros), findsNothing);
+    });
+
+    testWidgets('cambiar de dia vuelve a trazar el contorno de la nueva zona', (tester) async {
+      SharedPreferences.setMockInitialValues({'camion_visto': true});
+      final viewModel = sinPermiso(
+        ApiClientFalso(comunas: [_sanJoaquin], puntosPorComuna: [_punto()]),
+      );
+      final anilloMartes = _servicioConDosDias().zonas.last.poligonos.single;
+
+      await montarConCamion(
+        tester,
+        viewModel,
+        ApiClientFalso(servicioRetiro: _servicioConDosDias()),
+        animar: true,
+      );
+      await elegirComuna(tester, _sanJoaquin.nombre);
+      await abrirHoja(tester);
+      await asentar(tester);
+      expect(lineasDelContorno(tester).single.points, _cerrado(_anilloSanJoaquin));
+
+      await tester.tap(find.byKey(const Key('chip-dia-martes')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final parcial = lineasDelContorno(tester).single.points;
+      expect(parcial.first, anilloMartes.first);
+      expect(_largo(parcial), lessThan(_largo(_cerrado(anilloMartes))));
+
+      await asentar(tester);
+
+      expect(lineasDelContorno(tester).single.points, _cerrado(anilloMartes));
+    });
+
+    testWidgets(
+      'los puntos se ocultan mientras la hoja esta abierta y vuelven al cerrarla',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'camion_visto': true});
+        final viewModel = sinPermiso(
+          ApiClientFalso(comunas: [_sanJoaquin], puntosPorComuna: [_punto()]),
+        );
+
+        await montarConCamion(
+          tester,
+          viewModel,
+          ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
+        );
+        await _elegirComunaEnElSelector(tester, _sanJoaquin.nombre);
+        const capaDePuntos = ValueKey('puntos-de-reciclaje');
+        expect(find.byKey(capaDePuntos), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('boton-camion')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(capaDePuntos), findsNothing);
+
+        Navigator.of(tester.element(find.byKey(const Key('hoja-camion')))).pop();
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(capaDePuntos), findsOneWidget);
+      },
+    );
   });
 }

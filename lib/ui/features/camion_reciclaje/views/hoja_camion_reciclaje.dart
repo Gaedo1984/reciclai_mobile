@@ -29,7 +29,7 @@ const _etiquetasDeDia = {
   'domingo': 'Dom',
 };
 
-const _anchoPunto = 22.0;
+const _anchoPunto = 24.0;
 
 Future<void> mostrarHojaCamionReciclaje(
   BuildContext context,
@@ -39,6 +39,8 @@ Future<void> mostrarHojaCamionReciclaje(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    // Sin oscurecer: el mapa de fondo muestra la zona y las calles numeradas.
+    barrierColor: Colors.transparent,
     builder: (_) => HojaCamionReciclaje(viewModel: viewModel),
   );
 }
@@ -205,27 +207,41 @@ class _HojaCamionReciclajeState extends State<HojaCamionReciclaje>
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (viewModel.fueraDeLosSectores) ...[
+            const _AvisoFueraDeSectores(),
+            const SizedBox(height: espacioSm),
+          ],
           if (dia != null)
             _TarjetaDelDia(
               etiqueta: viewModel.diaEsDelUsuario
                   ? 'El camión pasa por tu casa los'
                   : 'En este sector pasa los',
               dia: dia[0].toUpperCase() + dia.substring(1),
-              horario: servicio.horario,
+              horario: viewModel.horarioDelDia ?? servicio.horario,
+              operador: viewModel.operadorDelDia,
             ),
           const SizedBox(height: espacioSm),
-          Wrap(
-            spacing: espacioSm,
-            runSpacing: espacioSm,
+          // Una sola fila que reparte el ancho: con un Wrap, los seis dias de La
+          // Florida dejaban "Sáb" solo en una segunda fila.
+          Row(
+            // Arriba: las etiquetas "Tu día" / "Hoy" van bajo su chip y no
+            // deben bajar los chips sin etiqueta.
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final diaDelServicio in viewModel.diasDelServicio)
-                _ChipDia(
-                  key: Key('chip-dia-$diaDelServicio'),
-                  etiqueta: _etiquetasDeDia[diaDelServicio] ?? diaDelServicio,
-                  seleccionado: diaDelServicio == dia,
-                  esDelUsuario: diaDelServicio == viewModel.diaDelUsuario,
-                  onTap: () => viewModel.seleccionarDia(diaDelServicio),
+              for (final (i, diaDelServicio) in viewModel.diasDelServicio.indexed) ...[
+                if (i > 0) const SizedBox(width: espacioXs + 2),
+                Expanded(
+                  child: _ChipDia(
+                    key: Key('chip-dia-$diaDelServicio'),
+                    etiqueta: _etiquetasDeDia[diaDelServicio] ?? diaDelServicio,
+                    seleccionado: diaDelServicio == dia,
+                    dia: diaDelServicio,
+                    esDelUsuario: diaDelServicio == viewModel.diaDelUsuario,
+                    esHoy: diaDelServicio == viewModel.diaDeHoy,
+                    onTap: () => viewModel.seleccionarDia(diaDelServicio),
+                  ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: espacioMd),
@@ -279,6 +295,7 @@ class _HojaCamionReciclajeState extends State<HojaCamionReciclaje>
                             child: Center(
                               child: _PuntoCalle(
                                 key: Key('punto-$i'),
+                                numero: i + 1,
                                 animacion: _entrada(context, i),
                               ),
                             ),
@@ -348,15 +365,19 @@ class _HojaCamionReciclajeState extends State<HojaCamionReciclaje>
                     ),
                   ),
                   const SizedBox(width: espacioSm + espacioXs),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      calles.length == 1
-                          ? '1 calle · recorrido completo'
-                          : '${calles.length} calles · recorrido completo',
-                      style: textos.bodyMedium?.copyWith(
-                        color: colorVerdeLogo,
-                        fontWeight: FontWeight.w600,
+                  // Expanded para que el texto pueda partirse en pantallas
+                  // angostas en vez de desbordar la fila.
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        calles.length == 1
+                            ? '1 calle · recorrido completo'
+                            : '${calles.length} calles · recorrido completo',
+                        style: textos.bodyMedium?.copyWith(
+                          color: colorVerdeLogo,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -371,7 +392,7 @@ class _HojaCamionReciclajeState extends State<HojaCamionReciclaje>
             spacing: espacioSm,
             runSpacing: espacioXs,
             children: [
-              for (final material in servicio.materiales)
+              for (final material in viewModel.materialesDelDia ?? servicio.materiales)
                 Chip(label: Text(material)),
             ],
           ),
@@ -420,8 +441,75 @@ class _Encabezado extends StatelessWidget {
             ],
           ),
         ),
+        IconButton(
+          key: const Key('aviso-camion'),
+          tooltip: 'Sobre esta información',
+          icon: const Icon(Icons.error_outline),
+          onPressed: () => _mostrarAvisoRutasReferenciales(context),
+        ),
         BotonCerrarHoja(onTap: () => Navigator.of(context).maybePop()),
       ],
+    );
+  }
+}
+
+/// Aviso legal del camion de reciclaje (pedido del usuario, 2026-11-17): las
+/// zonas, dias y horarios se dibujan a partir de informacion publicada por
+/// municipalidades y empresas privadas, asi que son referenciales.
+const textoAvisoRutasReferenciales =
+    'Las rutas, días y horarios del camión de reciclaje son referenciales. '
+    'Se obtuvieron de información publicada en sitios municipales y de '
+    'empresas privadas, por lo que pueden cambiar o tener diferencias con el '
+    'servicio real. ReciclAI no es responsable de esta información. Ante '
+    'cualquier duda, confirma con tu municipalidad.';
+
+Future<void> _mostrarAvisoRutasReferenciales(BuildContext context) {
+  return showDialog<void>(
+    context: context,
+    builder: (contexto) => AlertDialog(
+      icon: const Icon(Icons.error_outline),
+      title: const Text('Información referencial'),
+      content: const Text(textoAvisoRutasReferenciales),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(contexto).pop(),
+          child: const Text('Entendido'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// La comuna tiene camion, pero la ubicacion del usuario no cae en ningun
+/// sector: se muestran los sectores cercanos sin decir que pasa por su casa.
+class _AvisoFueraDeSectores extends StatelessWidget {
+  const _AvisoFueraDeSectores();
+
+  @override
+  Widget build(BuildContext context) {
+    final colores = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('aviso-fuera-de-sectores'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(espacioSm),
+      decoration: BoxDecoration(
+        color: colores.secondaryContainer,
+        borderRadius: BorderRadius.circular(espacioSm),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, color: colores.onSecondaryContainer, size: 20),
+          const SizedBox(width: espacioSm),
+          Expanded(
+            child: Text(
+              'El camión aún no pasa por tu sector. Estos son los sectores cercanos con servicio.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: colores.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -431,11 +519,15 @@ class _TarjetaDelDia extends StatelessWidget {
     required this.etiqueta,
     required this.dia,
     required this.horario,
+    this.operador,
   });
 
   final String etiqueta;
   final String dia;
   final String horario;
+
+  /// Empresa de la zona cuando no es la del servicio; null para no nombrarla.
+  final String? operador;
 
   @override
   Widget build(BuildContext context) {
@@ -471,6 +563,15 @@ class _TarjetaDelDia extends StatelessWidget {
                   horario,
                   style: textos.bodySmall?.copyWith(color: colores.onPrimaryContainer),
                 ),
+                if (operador case final operador?)
+                  Text(
+                    'Lo retira $operador',
+                    key: const Key('operador-del-dia'),
+                    style: textos.bodySmall?.copyWith(
+                      color: colores.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -484,46 +585,78 @@ class _ChipDia extends StatelessWidget {
   const _ChipDia({
     super.key,
     required this.etiqueta,
+    required this.dia,
     required this.seleccionado,
     required this.esDelUsuario,
+    required this.esHoy,
     required this.onTap,
   });
 
   final String etiqueta;
+
+  /// Nombre completo del dia ("martes"), para las claves de las etiquetas.
+  final String dia;
   final bool seleccionado;
 
-  /// Dia de la zona donde esta el usuario: lleva un punto azul en la esquina.
+  /// Dia de la zona donde esta el usuario: lleva "Tu día" debajo.
   final bool esDelUsuario;
+
+  /// Dia de hoy: lleva "Hoy" debajo.
+  final bool esHoy;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colores = Theme.of(context).colorScheme;
-    return Stack(
-      clipBehavior: Clip.none,
+    // Chip propio en vez de ChoiceChip: el ChoiceChip tiene un ancho minimo
+    // que no deja repartir seis dias en una fila de telefono.
+    final forma = StadiumBorder(
+      side: BorderSide(color: seleccionado ? colores.primary : colores.outlineVariant),
+    );
+    final estiloEtiqueta = Theme.of(context).textTheme.labelSmall?.copyWith(
+      color: colores.primary,
+      fontWeight: FontWeight.w600,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        ChoiceChip(
-          label: Text(etiqueta),
+        Semantics(
+          button: true,
           selected: seleccionado,
-          showCheckmark: false,
-          selectedColor: colores.primary,
-          labelStyle: TextStyle(color: seleccionado ? colores.onPrimary : null),
-          onSelected: (_) => onTap(),
-        ),
-        if (esDelUsuario)
-          Positioned(
-            top: 0,
-            right: 0,
-            child: Container(
-              key: const Key('punto-dia-del-usuario'),
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: Colors.blue,
-                shape: BoxShape.circle,
-                border: Border.all(color: colores.surfaceContainerHigh, width: 1.5),
+          child: Material(
+            color: seleccionado ? colores.primary : Colors.transparent,
+            shape: forma,
+            child: InkWell(
+              customBorder: forma,
+              onTap: onTap,
+              child: SizedBox(
+                height: 36,
+                child: Center(
+                  child: Text(
+                    etiqueta,
+                    maxLines: 1,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: seleccionado ? colores.onPrimary : colores.onSurface,
+                    ),
+                  ),
+                ),
               ),
             ),
+          ),
+        ),
+        if (esDelUsuario)
+          Text(
+            'Tu día',
+            key: Key('etiqueta-tu-dia-$dia'),
+            maxLines: 1,
+            style: estiloEtiqueta,
+          ),
+        if (esHoy)
+          Text(
+            'Hoy',
+            key: Key('etiqueta-hoy-$dia'),
+            maxLines: 1,
+            style: estiloEtiqueta,
           ),
       ],
     );
@@ -587,28 +720,34 @@ class _Tramo extends StatelessWidget {
   }
 }
 
+/// Circulo verde con el numero de la calle, el mismo que lleva en el mapa.
+/// Entra creciendo de 0.4 a su tamano junto con su calle.
 class _PuntoCalle extends StatelessWidget {
-  const _PuntoCalle({super.key, required this.animacion});
+  const _PuntoCalle({super.key, required this.numero, required this.animacion});
 
+  final int numero;
   final Animation<double> animacion;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: _anchoPunto,
-      height: _anchoPunto,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        shape: BoxShape.circle,
-        border: Border.all(color: colorVerdeLogo, width: 2),
-      ),
-      alignment: Alignment.center,
-      child: ScaleTransition(
-        scale: animacion,
-        child: Container(
-          width: 10,
-          height: 10,
-          decoration: const BoxDecoration(color: colorVerdeLogo, shape: BoxShape.circle),
+    return ScaleTransition(
+      scale: animacion.drive(Tween(begin: 0.4, end: 1)),
+      child: Container(
+        width: _anchoPunto,
+        height: _anchoPunto,
+        decoration: const BoxDecoration(color: colorVerdeLogo, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: Text(
+          '$numero',
+          // Tamano fijo: el numero tiene que caber en el circulo aunque el
+          // usuario agrande el texto del sistema.
+          textScaler: TextScaler.noScaling,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            height: 1,
+          ),
         ),
       ),
     );

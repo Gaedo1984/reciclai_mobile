@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:reciclai_mobile/data/models/servicio_retiro.dart';
 import 'package:reciclai_mobile/data/reciclai_api_exception.dart';
 import 'package:reciclai_mobile/ui/features/camion_reciclaje/view_models/camion_reciclaje_view_model.dart';
@@ -59,10 +60,15 @@ ServicioRetiro _servicioSanJoaquin({String? zonaActualId = '13129-t4-5'}) =>
       ],
     );
 
-Future<CamionReciclajeViewModel> _viewModelAbierto(ApiClientFalso apiClient) async {
+/// Por defecto hoy es martes 17 nov, el dia de la zona del usuario en
+/// `_servicioSanJoaquin`, asi la hoja abre en ese dia.
+Future<CamionReciclajeViewModel> _viewModelAbierto(
+  ApiClientFalso apiClient, {
+  DateTime? hoy,
+}) async {
   final viewModel = CamionReciclajeViewModel(
     apiClient: apiClient,
-    ahora: () => DateTime(2026, 11, 16),
+    ahora: () => hoy ?? DateTime(2026, 11, 17),
   );
   await viewModel.abrir(comunaId: '13129');
   return viewModel;
@@ -72,9 +78,10 @@ Future<void> _montar(
   WidgetTester tester,
   CamionReciclajeViewModel viewModel, {
   bool sinAnimaciones = false,
+  Size tamano = const Size(800, 1600),
 }) async {
   // Alto suficiente para que la hoja (0.62 de la pantalla) muestre todo.
-  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.physicalSize = tamano;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -117,6 +124,32 @@ double _opacidadVisible(WidgetTester tester, Key key) {
 List<Key> _partesDelTramo(int i) => [Key('tramo-$i-cola'), Key('tramo-$i-cabeza')];
 
 void main() {
+  testWidgets('el boton de aviso explica que las rutas son referenciales', (tester) async {
+    final viewModel = await _viewModelAbierto(
+      ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
+    );
+    await _montar(tester, viewModel);
+    await tester.pumpAndSettle();
+
+    final boton = find.byKey(const Key('aviso-camion'));
+    expect(boton, findsOneWidget);
+    expect(
+      find.descendant(of: boton, matching: find.byIcon(Icons.error_outline)),
+      findsOneWidget,
+    );
+    expect(find.text(textoAvisoRutasReferenciales), findsNothing);
+
+    await tester.tap(boton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Información referencial'), findsOneWidget);
+    expect(find.text(textoAvisoRutasReferenciales), findsOneWidget);
+
+    await tester.tap(find.text('Entendido'));
+    await tester.pumpAndSettle();
+    expect(find.text(textoAvisoRutasReferenciales), findsNothing);
+  });
+
   testWidgets('muestra el dia del usuario destacado', (tester) async {
     final viewModel = await _viewModelAbierto(
       ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
@@ -135,15 +168,11 @@ void main() {
     }
     expect(find.text('Sáb'), findsNothing);
     expect(find.text('Dom'), findsNothing);
-    // El punto azul marca el chip del dia del usuario y solo ese.
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('chip-dia-martes')),
-        matching: find.byKey(const Key('punto-dia-del-usuario')),
-      ),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('punto-dia-del-usuario')), findsOneWidget);
+    // Hoy es martes y tambien es el dia del usuario: el chip lleva las dos
+    // etiquetas. Ya no hay punto.
+    expect(find.byKey(const Key('punto-dia-del-usuario')), findsNothing);
+    expect(find.byKey(const Key('etiqueta-tu-dia-martes')), findsOneWidget);
+    expect(find.byKey(const Key('etiqueta-hoy-martes')), findsOneWidget);
     expect(find.text('Recorre el sector entre'), findsOneWidget);
     expect(find.text('Qué puedes sacar'), findsOneWidget);
     expect(find.text('Tetrapak'), findsOneWidget);
@@ -291,6 +320,176 @@ void main() {
     expect(find.text('San Joaquín · Mi zona'), findsOneWidget);
   });
 
+  testWidgets('seis dias caben en una sola fila en un telefono', (tester) async {
+    final base = _servicioSanJoaquin();
+    final servicio = ServicioRetiro(
+      comunaId: base.comunaId,
+      comunaNombre: base.comunaNombre,
+      horario: base.horario,
+      materiales: base.materiales,
+      fuenteNombre: base.fuenteNombre,
+      actualizado: base.actualizado,
+      zonaActualId: base.zonaActualId,
+      zonas: [
+        ...base.zonas,
+        _zona('13129-sab', 'Sábado', 'sábado', ['Santa Rosa', 'Lo Ovalle', 'Departamental']),
+      ],
+    );
+    final viewModel = await _viewModelAbierto(ApiClientFalso(servicioRetiro: servicio));
+    await _montar(tester, viewModel, tamano: const Size(360, 800));
+    await tester.pumpAndSettle();
+
+    final fila = tester.getTopLeft(find.byKey(const Key('chip-dia-lunes'))).dy;
+    for (final dia in ['martes', 'miércoles', 'jueves', 'viernes', 'sábado']) {
+      expect(tester.getTopLeft(find.byKey(Key('chip-dia-$dia'))).dy, fila, reason: dia);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cada punto lleva el numero de su calle', (tester) async {
+    final viewModel = await _viewModelAbierto(
+      ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
+    );
+    await _montar(tester, viewModel);
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < 4; i++) {
+      expect(
+        find.descendant(of: find.byKey(Key('punto-$i')), matching: find.text('${i + 1}')),
+        findsOneWidget,
+        reason: 'punto-$i',
+      );
+      expect(tester.getSize(find.byKey(Key('punto-$i'))), const Size(24, 24));
+    }
+  });
+
+  testWidgets('la tarjeta del dia usa el horario de la zona si lo trae', (tester) async {
+    final base = _servicioSanJoaquin();
+    const horarioSabado = 'Entre 8:30 y 12:30 (aprox.)';
+    final servicio = ServicioRetiro(
+      comunaId: base.comunaId,
+      comunaNombre: base.comunaNombre,
+      horario: base.horario,
+      materiales: base.materiales,
+      fuenteNombre: base.fuenteNombre,
+      actualizado: base.actualizado,
+      zonaActualId: base.zonaActualId,
+      zonas: [
+        ...base.zonas,
+        ZonaRetiro(
+          id: '13110-sabado',
+          nombre: 'Sábado',
+          dias: const ['sábado'],
+          calles: _calles(['Santa Rosa']),
+          poligonos: const [],
+          horario: horarioSabado,
+        ),
+      ],
+    );
+    final viewModel = await _viewModelAbierto(ApiClientFalso(servicioRetiro: servicio));
+    await _montar(tester, viewModel);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saca tu reciclaje desde las 8:00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('chip-dia-sábado')));
+    await tester.pumpAndSettle();
+    expect(find.text(horarioSabado), findsOneWidget);
+    expect(find.text('Saca tu reciclaje desde las 8:00'), findsNothing);
+  });
+
+  testWidgets('en la zona de otra empresa nombra la empresa y muestra sus materiales', (tester) async {
+    final base = _servicioSanJoaquin();
+    final servicio = ServicioRetiro(
+      comunaId: base.comunaId,
+      comunaNombre: base.comunaNombre,
+      horario: base.horario,
+      materiales: const ['Papel y cartón', 'Plásticos'],
+      fuenteNombre: base.fuenteNombre,
+      actualizado: base.actualizado,
+      zonaActualId: base.zonaActualId,
+      zonas: [
+        ...base.zonas,
+        ZonaRetiro(
+          id: '13126-lunes-giro',
+          nombre: 'Ruta Lunes · Sector sur',
+          dias: const ['sábado'],
+          calles: _calles(['Mapocho']),
+          poligonos: const [],
+          operador: 'Giro',
+          materiales: const ['Papel y cartón', 'Vidrio'],
+        ),
+      ],
+    );
+    final viewModel = await _viewModelAbierto(ApiClientFalso(servicioRetiro: servicio));
+    await _montar(tester, viewModel);
+    await tester.pumpAndSettle();
+
+    // Zona del servicio: sin empresa nombrada y con los materiales del servicio.
+    expect(find.byKey(const Key('operador-del-dia')), findsNothing);
+    expect(find.widgetWithText(Chip, 'Plásticos'), findsOneWidget);
+    expect(find.widgetWithText(Chip, 'Vidrio'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('chip-dia-sábado')));
+    await tester.pumpAndSettle();
+    expect(find.text('Lo retira Giro'), findsOneWidget);
+    expect(find.widgetWithText(Chip, 'Vidrio'), findsOneWidget);
+    expect(find.widgetWithText(Chip, 'Plásticos'), findsNothing);
+  });
+
+  testWidgets('abre en hoy y marca aparte Tu día y Hoy', (tester) async {
+    final viewModel = await _viewModelAbierto(
+      ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
+      hoy: DateTime(2026, 11, 16), // lunes; el usuario es del martes
+    );
+    await _montar(tester, viewModel);
+    await tester.pumpAndSettle();
+
+    expect(viewModel.diaSeleccionado, 'lunes');
+    expect(find.text('En este sector pasa los'), findsOneWidget);
+    expect(find.byKey(const Key('etiqueta-tu-dia-martes')), findsOneWidget);
+    expect(find.byKey(const Key('etiqueta-hoy-lunes')), findsOneWidget);
+    expect(find.text('Tu día'), findsOneWidget);
+    expect(find.text('Hoy'), findsOneWidget);
+  });
+
+  testWidgets('fuera de los sectores avisa que el camion aun no pasa por su sector', (tester) async {
+    final base = _servicioSanJoaquin();
+    final servicio = ServicioRetiro(
+      comunaId: base.comunaId,
+      comunaNombre: base.comunaNombre,
+      horario: base.horario,
+      materiales: base.materiales,
+      fuenteNombre: base.fuenteNombre,
+      actualizado: base.actualizado,
+      zonaActualId: null,
+      zonas: base.zonas,
+    );
+    final viewModel = CamionReciclajeViewModel(
+      apiClient: ApiClientFalso(servicioRetiro: servicio),
+      ahora: () => DateTime(2026, 11, 17),
+    );
+    await viewModel.abrir(ubicacion: const LatLng(-33.5, -70.6));
+    await _montar(tester, viewModel);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('aviso-fuera-de-sectores')), findsOneWidget);
+    expect(
+      find.text('El camión aún no pasa por tu sector. Estos son los sectores cercanos con servicio.'),
+      findsOneWidget,
+    );
+    expect(find.text('Tu día'), findsNothing);
+  });
+
+  testWidgets('dentro de un sector no muestra el aviso', (tester) async {
+    final viewModel = await _viewModelAbierto(
+      ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
+    );
+    await _montar(tester, viewModel);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('aviso-fuera-de-sectores')), findsNothing);
+  });
+
   testWidgets('tocar otro dia cambia texto y calles', (tester) async {
     final viewModel = await _viewModelAbierto(
       ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
@@ -387,4 +586,32 @@ void main() {
       expect(fraccionAlturaHojaCamion, 0.62);
     },
   );
+
+  testWidgets('mostrarHojaCamionReciclaje no oscurece el mapa de fondo', (tester) async {
+    final viewModel = await _viewModelAbierto(
+      ApiClientFalso(servicioRetiro: _servicioSanJoaquin()),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => mostrarHojaCamionReciclaje(context, viewModel),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('hoja-camion')), findsOneWidget);
+    // Toda barrera modal (la de la hoja incluida) queda sin color o transparente.
+    final barreras = tester.widgetList<ModalBarrier>(find.byType(ModalBarrier));
+    expect(barreras, isNotEmpty);
+    for (final barrera in barreras) {
+      expect(barrera.color == null || barrera.color!.a == 0, isTrue, reason: '${barrera.color}');
+    }
+  });
 }
