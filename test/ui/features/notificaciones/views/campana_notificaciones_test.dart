@@ -398,7 +398,7 @@ void main() {
   });
 
   testWidgets(
-    'el panel abarca todo el ancho de la pantalla, pegado debajo del AppBar sin superponerse',
+    'el panel es un modal que abarca casi toda la pantalla, con margen en los 4 lados',
     (tester) async {
       final viewModel = await _viewModelCargado([_n('n1', titulo: 'Aviso')]);
       await tester.pumpWidget(
@@ -419,10 +419,9 @@ void main() {
       );
       final rect = tester.getRect(find.byWidget(panel));
 
-      expect(rect.width, tamanoPantalla.width);
-      // Pegado justo debajo del AppBar (64px, sin safe-area en el test) --
-      // no debe arrancar en 0 (eso seria superpuesto con el header).
-      expect(rect.top, alturaAppBar);
+      expect(rect.width, tamanoPantalla.width - 2 * espacioMd);
+      expect(rect.height, tamanoPantalla.height - 2 * espacioMd);
+      expect(rect.topLeft, const Offset(espacioMd, espacioMd));
     },
   );
 
@@ -496,5 +495,19 @@ void main() {
     final titulo = tester.getTopLeft(find.text(tituloLargo));
 
     expect(titulo.dx, greaterThan(fecha.dx));
+  });
+
+  testWidgets('cada notificacion tiene un borde cuadrado y marcado', (tester) async {
+    final viewModel = await _viewModelCargado([_n('n1', titulo: 'Aviso')]);
+    await tester.pumpWidget(_envolver(CampanaNotificaciones(viewModel: viewModel)));
+    await tester.tap(find.byIcon(Icons.notifications_outlined));
+    await tester.pumpAndSettle();
+
+    final fila = tester.widget<Material>(
+      find.ancestor(of: find.text('Aviso'), matching: find.byType(Material)).first,
+    );
+    final borde = (fila.shape! as Border).top;
+    expect(borde.width, greaterThanOrEqualTo(2));
+    expect(borde.style, BorderStyle.solid);
   });
 }

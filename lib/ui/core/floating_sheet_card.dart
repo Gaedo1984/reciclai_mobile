@@ -24,7 +24,17 @@ const _margenSuperiorMinimo = 56.0;
 /// mismo motivo por el que "Borrar comuna"/"Borrar filtros" ya usan
 /// `tapTargetSize: shrinkWrap`.
 class BotonCerrarHoja extends StatelessWidget {
-  const BotonCerrarHoja({super.key, required this.onTap, this.color, this.shadows});
+  const BotonCerrarHoja({
+    super.key,
+    required this.onTap,
+    this.color,
+    this.shadows,
+    this.tamano = 20,
+  });
+
+  /// Tamaño del icono; las hojas que necesitan una X más evidente (el
+  /// listado de notificaciones) lo suben.
+  final double tamano;
 
   final VoidCallback onTap;
 
@@ -45,7 +55,7 @@ class BotonCerrarHoja extends StatelessWidget {
       onPressed: onTap,
       icon: Icon(Icons.close, color: color, shadows: shadows),
       tooltip: 'Cerrar',
-      iconSize: 20,
+      iconSize: tamano,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(),
       visualDensity: VisualDensity.compact,
