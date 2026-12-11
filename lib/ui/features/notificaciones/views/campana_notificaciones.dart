@@ -4,10 +4,8 @@ import '../../../core/spacing.dart';
 import '../view_models/notificaciones_view_model.dart';
 import 'hoja_notificaciones.dart';
 
-/// Campana con punto rojo en el AppBar -- al tocarla, cuelga el panel de
-/// notificaciones pegado justo debajo del AppBar (ancho completo, no
-/// superpuesto con el header), como si fuera parte del cuerpo de la
-/// pantalla. Se abre como una ruta del Navigator (no un `OverlayEntry`
+/// Campana con punto rojo en el AppBar -- al tocarla, abre un modal que
+/// ocupa casi toda la pantalla con el listado de notificaciones. Se abre como una ruta del Navigator (no un `OverlayEntry`
 /// crudo insertado a mano): el modal de detalle tambien se abre via el
 /// Navigator (`showDialog`), y dos `OverlayEntry` sin relacion entre si no
 /// tienen garantizado un orden de apilado consistente -- bug real
@@ -52,17 +50,20 @@ class _CampanaNotificacionesState extends State<CampanaNotificaciones> {
                 canPop: false,
                 child: Stack(
                   children: [
-                    const Positioned.fill(
-                      child: AbsorbPointer(child: SizedBox.expand()),
+                    // Scrim que absorbe el toque sin cerrar.
+                    Positioned.fill(
+                      child: AbsorbPointer(
+                        child: ColoredBox(color: Colors.black54),
+                      ),
                     ),
-                    Positioned(
-                      top: MediaQuery.of(context).padding.top + alturaAppBar,
-                      left: 0,
-                      right: 0,
-                      child: HojaNotificaciones(
-                        viewModel: widget.viewModel,
-                        onCerrar: () =>
-                            Navigator.of(context, rootNavigator: true).pop(),
+                    Positioned.fill(
+                      child: SafeArea(
+                        minimum: const EdgeInsets.all(espacioMd),
+                        child: HojaNotificaciones(
+                          viewModel: widget.viewModel,
+                          onCerrar: () =>
+                              Navigator.of(context, rootNavigator: true).pop(),
+                        ),
                       ),
                     ),
                   ],

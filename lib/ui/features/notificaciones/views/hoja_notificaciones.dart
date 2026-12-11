@@ -54,27 +54,13 @@ class _HojaNotificacionesState extends State<HojaNotificaciones> {
 
   @override
   Widget build(BuildContext context) {
-    final alturaMaxima =
-        MediaQuery.of(context).size.height -
-        MediaQuery.of(context).padding.top -
-        alturaAppBar -
-        espacioLg;
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: const BorderRadius.vertical(
-        bottom: Radius.circular(radioDeHojaFlotante),
-      ),
+      borderRadius: BorderRadius.circular(radioDeHojaFlotante),
       clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: alturaMaxima),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            espacioMd,
-            espacioSm,
-            espacioMd,
-            espacioSm,
-          ),
-          child: ListenableBuilder(
+      child: Padding(
+        padding: const EdgeInsets.all(espacioMd),
+        child: ListenableBuilder(
             listenable: widget.viewModel,
             builder: (context, _) {
               final todas = widget.viewModel.notificaciones;
@@ -85,7 +71,6 @@ class _HojaNotificacionesState extends State<HojaNotificaciones> {
                   ? todas
                   : todas.take(_cantidadInicial).toList();
               return Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
@@ -115,12 +100,12 @@ class _HojaNotificacionesState extends State<HojaNotificaciones> {
                           ),
                         ),
                       ),
-                      BotonCerrarHoja(onTap: widget.onCerrar),
+                      BotonCerrarHoja(onTap: widget.onCerrar, tamano: 32),
                     ],
                   ),
-                  // espacioXs (4px), no espacioMd (16px) -- un tester lo
-                  // reporto como demasiado separado del titulo.
-                  const SizedBox(height: espacioXs),
+                  // Con el modal grande, las noticias respiran mejor 10px mas
+                  // abajo del logo (pedido tras probar en el iPhone).
+                  const SizedBox(height: espacioXs + 10),
                   // Solo si hay algo que marcar -- hayNoLeidas ya implica
                   // que la lista no esta vacia, no hace falta otra condicion.
                   if (widget.viewModel.hayNoLeidas)
@@ -137,16 +122,15 @@ class _HojaNotificacionesState extends State<HojaNotificaciones> {
                       child: Text('No hay notificaciones'),
                     )
                   else
-                    Flexible(
+                    Expanded(
                       child: Scrollbar(
                         controller: _scrollController,
                         thumbVisibility: true,
                         child: ListView.separated(
                           controller: _scrollController,
-                          shrinkWrap: true,
                           itemCount: mostrar.length + (hayMas ? 1 : 0),
                           separatorBuilder: (context, index) =>
-                              const Divider(height: espacioMd),
+                              const SizedBox(height: espacioSm),
                           itemBuilder: (context, index) {
                             if (index < mostrar.length) {
                               return _FilaNotificacion(
@@ -171,7 +155,6 @@ class _HojaNotificacionesState extends State<HojaNotificaciones> {
               );
             },
           ),
-        ),
       ),
     );
   }
@@ -191,11 +174,21 @@ class _FilaNotificacion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colores = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: espacioSm),
-        child: Row(
+    // Borde cuadrado y marcado por notificacion; las no leidas lo llevan en
+    // el color primario para distinguirlas de un vistazo.
+    return Material(
+      color: colores.surface,
+      shape: Border.fromBorderSide(
+        BorderSide(
+          color: leida ? colores.outline : colores.primary,
+          width: 2,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(espacioSm),
+          child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
@@ -244,6 +237,7 @@ class _FilaNotificacion extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
